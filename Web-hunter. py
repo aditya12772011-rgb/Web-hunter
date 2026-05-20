@@ -1,0 +1,98 @@
+Import os
+import sys
+import socket
+import subprocess
+from shutil import which
+from tabulate import tabulate
+
+DEPENDENCIES = {
+    "nmap": "nmap",
+    "hydra": "hydra",
+    "gobuster": "gobuster",
+    "dig": "dnsutils",
+    "go": "golang"
+}
+
+def banner():
+    print(r"""
+ __        __   _     _   _           _            
+ \ \      / /__| |__ | |_| |__   __ _| |_ ___  ___ 
+  \ \ /\ / / _ \ '_ \| __| '_ \ / _` | __/ _ \/ __|
+   \ V  V /  __/ | | | |_| | | | (_| | ||  __/\__ \
+    \_/\_/ \___|_| |_|\__|_| |_|\__,_|\__\___||___/
+                                                   """)
+    print("Web Hunter - Auto Recon & Dir Bust Tool\n")
+
+def check_dependencies():
+    missing = []
+    for dep, pkg in DEPENDENCIES.items():
+        if which(dep) is None:
+            missing.append((dep, pkg))
+    return missing
+
+def install_dependencies(missing):
+    print("Missing dependencies found:")
+    for dep, pkg in missing:
+        print(f"- {dep} (package: {pkg})")
+    confirm = input("\nInstall all missing dependencies? [y/N]: ").lower()
+    if confirm != "y":
+        print("Installation aborted.")
+        sys.exit()
+    install_cmd = "sudo apt-get install -y " + " ".join(pkg for dep, pkg in missing)
+    print(f"Running: {install_cmd}")
+    subprocess.run(install_cmd, shell=True, check=True)
+    print("Dependencies installed.")
+
+def resolve_domain(domain):
+    try:
+        return socket.gethostbyname(domain)
+    except Exception as e:
+        print(f"Failed to resolve {domain}: {e}")
+        sys.exit(1)
+
+def run_nmap(ip):
+    print(f"\n[*] Running nmap scan on {ip} (this might take a minute)...")
+    proc = subprocess.run(["nmap", "-Pn", ip], capture_output=True, text=True)
+    lines = proc.stdout.split("\n")
+    # Parse and display open ports using tabulate
+    ports = []
+    in_ports = False
+    for l in lines:
+        if l.startswith("PORT"):
+            in_ports = True
+            continue
+        if in_ports and l.strip() == "":
+            break
+        if in_ports:
+            cols = l.split()
+            if cols:
+                ports.append(cols)
+    print(tabulate(ports, headers=["Port", "State", "Service"], tablefmt="grid"))
+
+def run_gobuster(domain):
+    print("\n[*] Running gobuster dir scan...")
+    wordlist = "/usr/share/wordlists/dirb/common.txt"  # adjust as needed
+    output = subprocess.run(["gobuster", "dir", "-u", f"http://{domain}", "-w", wordlist],
+                            capture_output=True, text=True)
+    print(output.stdout)
+
+def main():
+    banner()
+    input("Press Enter to check and install requirements...")
+    missing = check_dependencies()
+    if missing:
+        install_dependencies(missing)
+    else:
+        print("All dependencies installed.")
+
+    input("\nDependencies locked! Press Enter to run Web Hunter...")
+
+    target = input("Enter target website (domain): ")
+    ip = resolve_domain(target)
+    print(f"Target IP: {ip}")
+    run_nmap(ip)
+    run_gobuster(target)
+    print("\nDone!")
+
+if __name__ == "__main__":
+    main()
